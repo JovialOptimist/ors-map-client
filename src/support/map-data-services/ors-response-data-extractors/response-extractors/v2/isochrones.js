@@ -64,7 +64,7 @@ class IsochronesBuilder {
       // When you request multiple points in an isochrone request, ors returns them all as a single array
       // of polygon features
       const ranges = this.responseData.metadata.query.range
-      const maxRange = Math.max(ranges)
+      const maxRange = Math.max(...ranges)
 
       this.responseData.features.forEach((feature, index) => {
         const polygon = { geometry: feature.geometry, properties: feature.properties }
@@ -72,6 +72,38 @@ class IsochronesBuilder {
         PolygonUtils.preparePolygonForView(polygon, this.translations, index, maxRange)
         polygons.push(polygon)
       })
+
+      // Sort polygons by range value (ascending order)
+      polygons.sort((a, b) => {
+        return a.properties.value - b.properties.value
+      })
+
+      // Store original outer rings before modification
+      const originalOuterRings = polygons.map(p => {
+        if (p.geometry.type === 'Polygon') {
+          return [...p.geometry.coordinates[0]] // Copy the outer ring
+        }
+        return null
+      })
+
+      // Add holes to each polygon to prevent opacity stacking
+      // Each polygon should only have its immediate inner neighbor as a hole
+      // This creates proper concentric rings without overlapping holes
+      for (let i = 1; i < polygons.length; i++) {
+        const outerPolygon = polygons[i]
+        
+        // GeoJSON Polygon with holes: coordinates[0] is outer ring, coordinates[1+] are holes
+        if (outerPolygon.geometry.type === 'Polygon' && originalOuterRings[i - 1]) {
+          // The outer ring of the current polygon
+          const outerRing = originalOuterRings[i]
+          
+          // The ORIGINAL outer ring of the inner polygon becomes a hole (with reversed winding order)
+          const holeCoordinates = [...originalOuterRings[i - 1]].reverse()
+          
+          // Set the new coordinates: outer ring + one hole
+          outerPolygon.geometry.coordinates = [outerRing, holeCoordinates]
+        }
+      }
     }
     return polygons.reverse()
   }
